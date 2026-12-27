@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SD Card Tester</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f4;--panel:#fff;--ink:#17201d;--dim:#5b6864;--line:#d8dfdc;--accent:#0b6b57;--on:#fff;--good:#0b6b57;--maybe:#8a5a00;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#121715;--panel:#1b2220;--ink:#e8eeeb;--dim:#9aa8a3;--line:#303a37;--accent:#63cfb2;--on:#08221b;--good:#63cfb2;--maybe:#e9b454;--bad:#ff8f85}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:28px 24px 48px}
+h1{font-size:22px;margin:0 0 28px}h2{font-size:18px;margin:36px 0 10px}
+p{margin:0 0 12px}.dim{color:var(--dim)}small{font-size:14px;color:var(--dim)}
+[hidden]{display:none!important}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+label.opt{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer}
+label.opt:has(:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+label.opt input{margin:5px 0 0;accent-color:var(--accent)}label.opt span{min-width:0;overflow-wrap:anywhere}label.opt b,label.opt small{display:block}
+button{font:inherit;font-weight:600;padding:11px 22px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--on);cursor:pointer}
+button.quiet{background:none;color:var(--accent)}button.danger{background:none;border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+fieldset{border:0;padding:0;margin:0}legend{font-size:18px;font-weight:700;padding:0;margin:28px 0 10px}
+progress{width:100%;height:12px;accent-color:var(--accent);margin:12px 0}
+.big{font-size:44px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.verdict{font-size:30px;line-height:1.2;font-weight:700;margin:0 0 8px}
+.good{color:var(--good)}.maybe,.small{color:var(--maybe)}.bad,.no{color:var(--bad)}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:20px}
+.nums b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse}td{padding:11px 0;border-top:1px solid var(--line);vertical-align:top}
+tr:first-child td{border-top:0}td:last-child{text-align:right;white-space:nowrap;font-weight:600;padding-left:16px}
+td small{display:block}.row{display:flex;gap:10px;margin-top:24px;flex-wrap:wrap}
+#msg{font-weight:600;margin-top:14px}
+</style>
+</head>
+<body><main>
+
+<section id="setup">
+  <fieldset><legend style="margin-top:0">Card</legend><div id="cards"><p class="dim">Looking for cards…</p></div></fieldset>
+  <fieldset><legend>Test</legend>
+    <label class="opt"><input type="radio" name="mode" value="quick" checked><span><b>Quick</b><small>Speed plus a basic health check, using up to 540 MB. Usually a minute or two.</small></span></label>
+    <label class="opt"><input type="radio" name="mode" value="full"><span><b>Full</b><small>Fills and checks all the free space. Finds fake capacity and bad areas. Can take hours on a big or slow card.</small></span></label>
+  </fieldset>
+  <p class="dim">Testing never opens, changes or deletes your files. It only uses free space, then removes its own test data. Back up anything important first: a fake or failing card can lose files whenever something is written to it.</p>
+  <div class="row" style="margin-top:0"><button id="go" disabled>Start test</button><button id="format" class="quiet" disabled>Format card…</button></div>
+  <p id="msg" role="alert"></p>
+</section>
+
+<section id="confirm" hidden>
+  <p class="verdict" id="cq"></p>
+  <p id="cd"></p>
+  <p class="dim">The card will be empty and ready to use again. This is a quick format, so special recovery software might still find old files.</p>
+  <div class="row"><button id="keep">Cancel</button><button id="erase" class="danger"></button></div>
+</section>
+
+<section id="formatting" hidden><p class="verdict">Formatting…</p><p class="dim">Leave the card in. This usually takes a few seconds.</p></section>
+
+<section id="running" hidden>
+  <div class="panel">
+    <p id="phase" aria-live="polite"></p>
+    <div class="big" id="speed"></div>
+    <progress id="bar" max="1" value="0" aria-label="Test progress"></progress>
+    <p class="dim" id="eta"></p>
+    <button class="quiet" id="stop">Stop test</button>
+  </div>
+  <p class="dim" style="margin-top:14px">Leave the card in until the test finishes.</p>
+</section>
+
+<section id="result" hidden></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const size=b=>b>=1e12?(b/1e12).toFixed(2)+' TB':b>=1e9?(b/1e9).toFixed(1)+' GB':Math.round(b/1e6)+' MB';
+const num=n=>n==null?'Not tested':Math.round(n).toLocaleString();
+const spd=n=>n>=10?Math.round(n):n.toFixed(1);
+let picked=null, known=[], target=null, view='setup', seen='', cardsBusy=false;
+function show(v){view=v;for(const s of ['setup','confirm','formatting','running','result'])$(s).hidden=s!==v}
+async function api(name,arg){
+  const r=await pywebview.api.call(name,arg===undefined?null:arg);
+  if(r.error)throw Error(r.error); return r.ok}
+
+async function cards(){
+  if(cardsBusy)return; cardsBusy=true;
+  try{
+    const list=await api('cards'), key=JSON.stringify(list);
+    if(key===seen)return; seen=key; known=list;
+    if(!list.some(c=>c.id===picked&&c.writable)){const w=list.filter(c=>c.writable);picked=w.length===1?w[0].id:null}
+    $('cards').innerHTML=list.length?list.map(c=>`<label class="opt"><input type="radio" name="card" value="${esc(c.id)}" ${c.id===picked?'checked':''} ${c.writable?'':'disabled'}><span><b>${esc(c.name)}</b><small>${size(c.total)}, ${size(c.free)} free, ${esc(c.fs)}. ${c.is_sd?'SD card':esc(c.bus)+' drive or card reader'}${c.writable?'':'. Read-only: check the lock switch on the side'}</small></span></label>`).join('')
+      :'<div class="panel"><b>No card found</b><br><span class="dim">Insert an SD card and it will appear here. If it doesn’t, try another reader. A card that no computer recognises is probably dead.</span></div>';
+    buttons();
+  }finally{cardsBusy=false}}
+$('cards').onchange=e=>{picked=e.target.value;$('msg').textContent='';buttons()};
+$('go').onclick=async()=>{
+  $('msg').textContent='';$('go').disabled=true;
+  try{await api('start',{id:picked,mode:document.querySelector('[name=mode]:checked').value});last='running';await poll()}
+  catch(e){$('msg').textContent=e.message}
+  buttons()};
+function buttons(){const c=known.find(c=>c.id===picked);$('go').disabled=!c;$('format').disabled=!(c&&c.can_format&&c.writable)}
+$('format').onclick=()=>{
+  target=known.find(c=>c.id===picked); if(!target)return;
+  $('cq').textContent=`Erase everything on “${target.name}”?`;
+  $('cd').textContent=`All files on this ${size(target.device_size)} card will be deleted${target.used>5e7?`, including the ${size(target.used)} on it now`:''}. This can’t be undone.`;
+  $('erase').textContent=`Erase “${target.name}”`;
+  $('msg').textContent='';show('confirm');$('keep').focus()};
+$('keep').onclick=()=>show('setup');
+$('erase').onclick=async()=>{
+  show('formatting');let m;
+  try{await api('format',target);m='The card was formatted and is ready to use.'}catch(e){m=e.message}
+  target=null;picked=null;seen='';await cards().catch(()=>{});$('msg').textContent=m;show('setup')};
+$('stop').onclick=()=>{$('stop').disabled=true;$('stop').textContent='Stopping…';api('cancel')};
+
+function left(s){return s==null?'Estimating time left…':s<60?'Less than a minute left in this step':s<5400?`About ${Math.round(s/60)} min left in this step`:`About ${(s/3600).toFixed(1)} hours left in this step`}
+function running(s){
+  if(view!=='running'){$('stop').disabled=false;$('stop').textContent='Stop test';show('running')}
+  if($('phase').textContent!==s.phase)$('phase').textContent=s.phase;
+  $('speed').textContent=s.speed?spd(s.speed)+' MB/s':'';
+  $('bar').value=s.progress;$('eta').textContent=s.speed?left(s.eta):''}
+
+function result(s){
+  const r=s.result,m=r.metrics,ok=r.health!=='bad';
+  const V={good:['good','This card is healthy',`All ${size(r.good)} tested came back perfect.`],
+    quick:['good','No problems found',`${size(r.good)} written and read back perfectly. Run the full test to check the rest of the card and rule out fake capacity.`],
+    warn:['maybe','Working, but needs repair',r.filesystem.detail],
+    bad:['bad','Don’t trust this card','Copy off anything you need and replace it. If you can, repeat the test in another reader first to rule the reader out.']}[r.health];
+  const words={good:'Good',maybe:'Borderline',small:'Card is small',no:'Too slow'};
+  const cover=r.mode==='full'?(r.used>r.total*.05?` ${size(r.used)} was already in use, so that part wasn’t checked. To check it all, back up, erase the card and test again.`:''):'';
+  $('result').innerHTML=`
+  <p class="verdict ${V[0]}">${V[1]}</p><p>${esc(V[2])}</p>
+  ${r.errors.map(e=>`<p class="bad">${esc(e)}.</p>`).join('')}
+  <p class="dim">${esc(s.card.name)}, ${size(r.device_size)} ${r.kind}. ${r.health==='warn'?'':esc(r.filesystem.detail)}</p>
+  <h2>Speed</h2><div class="panel nums">
+    <div><b>${spd(m.read)} MB/s</b><small>Read</small></div>
+    <div><b>${spd(m.write)} MB/s</b><small>Write</small></div>
+    <div><b>${spd(m.sustained)} MB/s</b><small>Steady write${r.video_class?`, about ${r.video_class} level`:''}</small></div>
+    <div><b>${num(m.r_iops)} / ${num(m.w_iops)}</b><small>Small random reads / writes per second</small></div></div>
+  <p style="margin-top:10px"><small>The reader can hold a card back. If this is well below the number printed on the card, try a faster reader.</small></p>
+  <h2>What it’s good for</h2><div class="panel">${ok?`<table>${r.uses.map(u=>`<tr><td>${u.name}<small>${u.why}${u.note?'. '+u.note:''}</small></td><td class="${u.level}">${words[u.level]}</td></tr>`).join('')}</table>`:'Nothing you’d mind losing. It returned bad data, so its speed doesn’t matter.'}</div>
+  <h2>Storage</h2><div class="panel">
+    <p><b>${size(r.good)} verified</b> of ${size(r.total)} total.${cover}</p>
+    ${ok?`<table>${r.holds.map(h=>`<tr><td>${h.what}<small>At ${h.basis}</small></td><td>${h.n<10?h.n.toFixed(1):Math.floor(h.n).toLocaleString()} ${h.unit}</td></tr>`).join('')}</table><p style="margin:10px 0 0"><small>Estimates for the whole card when empty. A computer or camera may show a smaller size, such as 29.5 GB for a 32 GB card. That’s normal: it counts gigabytes differently.</small></p>`:''}</div>
+  <div class="row"><button id="again">Test another card</button></div>`;
+  $('again').onclick=()=>{seen='';show('setup');cards()};
+  show('result');scrollTo(0,0)}
+
+let last='idle',dead=false;
+async function poll(){
+  const s=await api('state');
+  if(s.status==='running')running(s);
+  else if(last==='running'||(last==='idle'&&s.status==='done')||view==='running'){
+    if(s.status==='done')result(s);
+    else{seen='';show('setup');$('msg').textContent=s.error||(s.status==='cancelled'?'Test stopped. The test data was deleted.':'')}}
+  last=s.status==='idle'?'waiting':s.status}
+async function loop(){
+  try{await poll();if(view==='setup')await cards();if(dead){dead=false;$('msg').textContent=''}}
+  catch(e){dead=true;$('msg').textContent=e.message}
+  setTimeout(loop,view==='running'?500:2000)}
+if(window.pywebview&&pywebview.api&&pywebview.api.call)loop();else addEventListener('pywebviewready',loop,{once:true});
+</script></body></html>
