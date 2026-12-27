@@ -26,7 +26,9 @@ Get it from [Releases](https://github.com/preston100/SD-Card-Tester/releases/lat
 signed with a paid Apple certificate, so the first time you open it macOS will block it. Go to System Settings ›
 Privacy & Security, scroll down and click **Open Anyway**. Allow access to removable volumes when asked.
 
-**Windows:** not available yet. The code is here, but I won't post a download until it has been built and tested on Windows.
+**Windows** (64-bit Windows 11, or Windows 10 with Microsoft Edge WebView2): download the `.exe` and open it, there's
+nothing to install. The app isn't signed with a paid certificate, so Windows may warn you the first time. Click
+**More info**, then **Run anyway**. Windows asks for permission if you format a card.
 
 ## Is it safe for my files?
 
