@@ -1,0 +1,43 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Create a scratch card
+        shell: pwsh
+        run: |
+          @"
+          create vdisk file="$env:RUNNER_TEMP\card.vhdx" maximum=1500 type=expandable
+          attach vdisk
+          create partition primary
+          format fs=exfat label=TESTCARD quick
+          assign letter=T
+          "@ | Set-Content -Encoding ascii script.txt
+          diskpart /s script.txt
+          if ($LASTEXITCODE) { exit 1 }
+      - run: python tests/test_engine.py TESTCARD
+      - run: pyinstaller --noconfirm SDCardTester.spec
+      - name: Click through the built app
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist\SD Card Tester.exe" -ArgumentList "--self-test TESTCARD result.json" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Error "Timed out" }
+          Get-Content result.json
+          if (-not (Get-Content result.json -Raw | ConvertFrom-Json).ok) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SD-Card-Tester-Windows
+          path: dist/SD Card Tester.exe
