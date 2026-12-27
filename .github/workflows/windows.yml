@@ -57,8 +57,9 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process "dist\SD Card Tester.exe" -ArgumentList "--self-test TESTCARD result.json" -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Error "Timed out" }
-          Get-Content result.json
+          $done = $p.WaitForExit(230000)
+          Get-Content result.json, result.json.trace -ErrorAction Continue
+          if (-not $done) { $p.Kill(); exit 1 }
           if (-not (Get-Content result.json -Raw | ConvertFrom-Json).ok) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:

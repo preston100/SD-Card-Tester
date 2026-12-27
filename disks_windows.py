@@ -171,11 +171,13 @@ class ShellExecuteInfo(ctypes.Structure):
 
 
 def erase(card, fs, label):
-    """Runs Windows' own format tool, which asks for permission first."""
+    """Runs Windows' own quick format, after Windows asks for permission."""
     label = re.sub(r"[^A-Z0-9 _-]", "", label.upper())[:11].strip() or "SD CARD"
-    tool = os.path.join(os.environ["SystemRoot"], "System32", "format.com")
+    tool = os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    script = (f"try {{ Format-Volume -DriveLetter {card['id']} -FileSystem {fs} -NewFileSystemLabel '{label}' "
+              "-Force -Confirm:$false -ErrorAction Stop; exit 0 } catch { exit 1 }")
     info = ShellExecuteInfo(lpVerb="runas", lpFile=tool, nShow=0, fMask=0x40,
-                            lpParameters=f'{card["id"]}: /FS:{fs} /Q /Y "/V:{label}"')
+                            lpParameters=f'-NoProfile -NonInteractive -Command "{script}"')
     info.cbSize = ctypes.sizeof(info)
     shell = ctypes.WinDLL("shell32", use_last_error=True)
     if not shell.ShellExecuteExW(ctypes.byref(info)):
@@ -190,5 +192,5 @@ def erase(card, fs, label):
     k.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
     k.CloseHandle(info.hProcess)
     if code.value:
-        raise RuntimeError(f"Windows couldn't format the card (code {code.value}). Close any windows or apps "
+        raise RuntimeError("Windows couldn't format the card. Close any windows or apps "
                            "using it, then try again.")

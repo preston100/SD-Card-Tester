@@ -69,6 +69,9 @@ def self_test(window):
     format, on that card only."""
     name, out = SELF_TEST
     report = {"ok": False}
+    import faulthandler
+    trace = open(out + ".trace", "w")
+    faulthandler.dump_traceback_later(200, exit=True, file=trace)
     try:
         js, end = window.evaluate_js, time.time() + 180
         find = ("(()=>{const l=[...document.querySelectorAll('#cards label')].find(l=>"
