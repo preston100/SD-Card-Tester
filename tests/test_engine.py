@@ -3,7 +3,8 @@ then formats it.
 
 Usage: python tests/test_engine.py CARDNAME     (a disk image or VHD, never a real card)
 """
-import os, sys, threading
+import faulthandler, os, sys, threading
+faulthandler.dump_traceback_later(180, exit=True)     # say where it is if it ever hangs
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import sdtest
 

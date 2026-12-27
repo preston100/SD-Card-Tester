@@ -183,7 +183,10 @@ def erase(card, fs, label):
             raise RuntimeError("Permission wasn't given, so nothing was erased.")
         fail()
     code = w.DWORD()
-    k.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
+    if k.WaitForSingleObject(info.hProcess, 90_000):
+        k.CloseHandle(info.hProcess)
+        raise RuntimeError("Windows is taking too long to format the card. Unplug it, plug it back in and check it "
+                           "in File Explorer before using it.")
     k.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
     k.CloseHandle(info.hProcess)
     if code.value:

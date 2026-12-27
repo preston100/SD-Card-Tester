@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  engine:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +28,30 @@ jobs:
           "@ | Set-Content -Encoding ascii script.txt
           diskpart /s script.txt
           if ($LASTEXITCODE) { exit 1 }
-      - run: python tests/test_engine.py TESTCARD
+      - run: python -u tests/test_engine.py TESTCARD
+        timeout-minutes: 4
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Create a scratch card
+        shell: pwsh
+        run: |
+          @"
+          create vdisk file="$env:RUNNER_TEMP\card.vhdx" maximum=1500 type=expandable
+          attach vdisk
+          create partition primary
+          format fs=exfat label=TESTCARD quick
+          assign letter=T
+          "@ | Set-Content -Encoding ascii script.txt
+          diskpart /s script.txt
+          if ($LASTEXITCODE) { exit 1 }
       - run: pyinstaller --noconfirm SDCardTester.spec
       - name: Click through the built app
         shell: pwsh
